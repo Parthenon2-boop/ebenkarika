@@ -1,0 +1,104 @@
+extends Node
+## Beállítások, statisztika és mentés (user://).
+
+var mappa := "user://"
+var beall := {"nev": "", "nyelv": "", "zene": 0.45, "hang": 0.8, "teljes": false,
+	"azon": "", "tempo": 1.0, "segit": true}
+var stat := {}
+const STAT_ALAP := {"jatszott": 0, "nyert": 0, "hu": 0, "hu_nyert": 0, "kem": 0, "kem_nyert": 0,
+	"szamuzott_kem": 0, "kuldetes": 0, "siker": 0, "arnyek": 0, "ido": 0.0}
+
+
+func _ready() -> void:
+	betolt()
+
+
+func betolt() -> void:
+	var b := _olvas("beallitas.json")
+	for k in beall:
+		if b.has(k) and (typeof(b[k]) == typeof(beall[k]) or (typeof(beall[k]) != TYPE_STRING and typeof(b[k]) == TYPE_FLOAT)):
+			beall[k] = type_convert(b[k], typeof(beall[k]))
+	if beall["nyelv"] == "":
+		var n := OS.get_locale_language()
+		beall["nyelv"] = n if n in Nyelv.NYELVEK else "en"
+	if beall["azon"] == "":
+		beall["azon"] = "%08x%08x" % [randi(), randi()]
+		ment_beall()
+	Nyelv.aktualis = beall["nyelv"]
+	stat = STAT_ALAP.duplicate()
+	var s := _olvas("statisztika.json")
+	for k in stat:
+		if s.has(k):
+			stat[k] = float(s[k])
+
+
+func nev() -> String:
+	var n: String = str(beall["nev"]).strip_edges()
+	return n if n != "" else Nyelv.t("jatekos")
+
+
+func _olvas(f: String) -> Dictionary:
+	var p := mappa + f
+	if not FileAccess.file_exists(p):
+		return {}
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(p))
+	return d if d is Dictionary else {}
+
+
+func _ir(f: String, d: Dictionary) -> void:
+	var fa := FileAccess.open(mappa + f, FileAccess.WRITE)
+	if fa:
+		fa.store_string(JSON.stringify(d))
+
+
+func ment_beall() -> void:
+	_ir("beallitas.json", beall)
+
+
+## a meccs végén, az „én” szemszögéből
+func meccs_vege(a: Dictionary, en: int) -> void:
+	if en < 0 or en >= a["jatekosok"].size():
+		return
+	var j: Dictionary = a["jatekosok"][en]
+	var kem: bool = j["kem"]
+	var nyert: bool = (a["nyertes"] == "kem") == kem
+	stat["jatszott"] += 1
+	stat["nyert"] += 1 if nyert else 0
+	stat["kem" if kem else "hu"] += 1
+	if nyert:
+		stat["kem_nyert" if kem else "hu_nyert"] += 1
+	stat["ido"] += float(a.get("ido", 0.0))
+	for e in a["naplo"]:
+		match str(e.get("t", "")):
+			"eredmeny":
+				if en in e.get("csapat", []):
+					stat["kuldetes"] += 1
+					if e["siker"]:
+						stat["siker"] += 1
+			"szamuzes":
+				if int(e.get("cel", -1)) >= 0 and e.get("kem", false) and int(e["szav"].get(str(en), -1)) == int(e["cel"]):
+					stat["szamuzott_kem"] += 1
+	if kem:
+		stat["arnyek"] += Szabaly.arnyek_kezdo(a["jatekosok"].size()) - int(j["arnyek"])
+	_ir("statisztika.json", stat)
+
+
+func stat_torol() -> void:
+	stat = STAT_ALAP.duplicate()
+	_ir("statisztika.json", stat)
+
+
+func ment_jatek(mentes: Dictionary) -> void:
+	_ir("mentes.json", mentes)
+
+
+func mentett_jatek() -> Dictionary:
+	var d := _olvas("mentes.json")
+	if not d.has("a") or str(d["a"].get("nyertes", "x")) != "":
+		return {}
+	return d
+
+
+func torol_mentes() -> void:
+	if FileAccess.file_exists(mappa + "mentes.json"):
+		DirAccess.remove_absolute(mappa + "mentes.json")
