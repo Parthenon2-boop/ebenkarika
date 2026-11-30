@@ -1,7 +1,7 @@
 extends Control
 ## ÉBENKARIKA – menük, asztal, körök, animációk, online szoba.
 
-const VERZIO := "1.0"
+const VERZIO := "1.0.4"
 const GEP_NEVEK := ["Ködvári", "Mohos", "Csendes", "Fenyős", "Holdas", "Szirti", "Bükki"]
 const CSET_DB := 6
 
@@ -329,7 +329,7 @@ func _beall_menu(vissza := Callable()) -> void:
 	_cimke(v, Nyelv.t("beall"), 32, true, true)
 	var nev := LineEdit.new()
 	nev.max_length = 16
-	nev.text = str(Adat.beall["nev"])
+	nev.text = Adat.nev() if str(Adat.beall["nev"]).strip_edges() != "" or Fiok.nev != "" else ""   # alapból a fiók neve
 	nev.placeholder_text = Nyelv.t("jatekos")
 	_sor(v, Nyelv.t("nev"), nev)
 	var ny := _valaszto(Nyelv.NYELVEK.map(func(x): return Nyelv.NEVEK[x]), Nyelv.NYELVEK.find(Adat.beall["nyelv"]))

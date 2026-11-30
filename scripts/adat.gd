@@ -32,9 +32,15 @@ func betolt() -> void:
 			stat[k] = float(s[k])
 
 
+## a játékos neve: amit beírt (átírható a Beállításokban és az Új játék menüben); ha nem írt semmit,
+## a fiókja neve (a launcher vagy a honlap belépése adja); végső esetben „Játékos”
 func nev() -> String:
 	var n: String = str(beall["nev"]).strip_edges()
-	return n if n != "" else Nyelv.t("jatekos")
+	if n != "":
+		return n
+	if Fiok.nev.strip_edges() != "":
+		return Fiok.nev.strip_edges().left(16)
+	return Nyelv.t("jatekos")
 
 
 func _olvas(f: String) -> Dictionary:
