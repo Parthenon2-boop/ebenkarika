@@ -1,7 +1,7 @@
 extends Control
 ## ÉBENKARIKA – menük, asztal, körök, animációk, online szoba.
 
-const VERZIO := "1.0.4"
+const VERZIO := "1.0.5"
 const GEP_NEVEK := ["Ködvári", "Mohos", "Csendes", "Fenyős", "Holdas", "Szirti", "Bükki"]
 const CSET_DB := 6
 
