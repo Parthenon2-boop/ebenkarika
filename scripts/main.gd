@@ -262,6 +262,10 @@ func _szabaly_menu(vissza := Callable()) -> void:
 	r.custom_minimum_size.x = 840
 	r.text = Nyelv.t("szabaly_szoveg")
 	g.add_child(r)
+	g.custom_minimum_size.y = 470
+	# az oktatóvideó a honlapon van (a lap nyelvén mutatja a feliratot)
+	_gomb(v, Nyelv.t("oktato_video"), func():
+		OS.shell_open("https://parthenon2-boop.github.io/birodalom/ebenkarika.html?lang=%s#oktato-video" % Nyelv.aktualis))
 	_gomb(v, Nyelv.t("vissza"), vissza if vissza.is_valid() else _fomenu)
 
 
@@ -769,9 +773,17 @@ func _asztal() -> void:
 	_ut.size = Vector2(1040, 104)
 	k.add_child(_ut)
 	var szunet := Button.new()
-	szunet.text = "≡"
+	# a menü ikonja rajzolt (három vonal): a „≡” jel nincs meg minden betűben, és akkor a kódja (2261) látszana
 	szunet.position = Vector2(12, 10)
 	szunet.custom_minimum_size = Vector2(52, 44)
+	szunet.tooltip_text = Nyelv.t("szunet")
+	var ikon := Control.new()
+	ikon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ikon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ikon.draw.connect(func():
+		for i in 3:
+			ikon.draw_line(Vector2(15, 14 + i * 8), Vector2(37, 14 + i * 8), Rajz.ARANY, 3.0, true))
+	szunet.add_child(ikon)
 	szunet.pressed.connect(_szunet_menu)
 	k.add_child(szunet)
 	_ido = Label.new()
