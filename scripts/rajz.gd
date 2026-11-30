@@ -139,9 +139,11 @@ static func szoveg(c: CanvasItem, hol: Vector2, s: String, meret: int, szin: Col
 	c.draw_string(f, hol, s, igazit, szel, meret, szin)
 
 
-static func kep_rajzol(c: CanvasItem, t: Texture2D, r: Rect2, modul := Color.WHITE) -> void:
-	# kitölti a téglalapot az arány megtartásával (a túllógó részt levágja)
+static func kep_rajzol(c: CanvasItem, t: Texture2D, r: Rect2, modul := Color.WHITE, fuggoleges := 0.12) -> void:
+	# kitölti a téglalapot az arány megtartásával (a túllógó részt levágja). Függőlegesen nem középről
+	# vágunk, hanem a kép teteje felé igazítva (0 = a teteje marad meg), hogy a fejek ne lógjanak le.
 	var ts := t.get_size()
 	var ar := maxf(r.size.x / ts.x, r.size.y / ts.y)
-	var forras := Rect2((ts - r.size / ar) / 2.0, r.size / ar)
+	var meret := r.size / ar
+	var forras := Rect2(Vector2((ts.x - meret.x) / 2.0, (ts.y - meret.y) * fuggoleges), meret)
 	c.draw_texture_rect_region(t, r, forras, modul)

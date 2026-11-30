@@ -28,7 +28,11 @@ A Gyűrűk Ura hangulatát idézi, de saját világgal: saját nevek, helyek, ra
 godot --headless --path . -s res://tests/teszt.gd
 godot --headless --path . -s res://tests/egyensuly.gd
 godot --path . -- --proba-helyi
+godot --path . --write-movie oktato.avi --fixed-fps 30 --resolution 1280x720 -- --oktato=hu   # oktatóvideó (hu/en/de)
 ```
+
+`tools/racs_vago.py`: a ChatGPT-ből letöltött rácsos képek (2×2, 3×2) szétvágása az `art/` mappába;
+az eredetik az `art_forras/` mappában vannak (gitben nem).
 
 Online szoba: a csatorna neve `tv-eb-<KÓD>`, így a Parthenon-játékok meglévő `tv-` szobaszabálya alá esik
 (bejelentkezett Parthenon-fiók kell).

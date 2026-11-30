@@ -28,6 +28,7 @@ var _latott_gazda := {}
 var _el_t := 0.0
 var _kuldott_lepes := -1
 var _auto := false             # próbafuttatás: a saját lépéseimet is a gép teszi meg
+var _oktato: Node = null       # oktatóvideó-mód (scripts/oktato.gd)
 var _ujra_frissit := false
 var _fedo_gomb: Button = null
 
@@ -45,6 +46,7 @@ var _szerep_kep: TextureRect
 var _szerep_nev: Label
 var _szerep_szoveg: RichTextLabel
 var _kez: HBoxContainer
+const KEZ_SZEL := 444.0   # a kézben lévő lapok sávja (330-tól a jobb oldali panelig)
 var _akcio: VBoxContainer
 var _ido: Label
 var _cset_kinek: OptionButton
@@ -65,6 +67,9 @@ func _ready() -> void:
 			return
 		if p == "--proba-helyi":
 			_helyi_proba()
+			return
+		if p.begins_with("--oktato="):
+			_oktato_mod(p.trim_prefix("--oktato="))
 			return
 		if p.begins_with("--proba-gazda="):
 			_halo_proba(p.trim_prefix("--proba-gazda="), true)
@@ -876,7 +881,7 @@ func _asztal() -> void:
 	sv.add_child(_szerep_szoveg)
 	_kez = HBoxContainer.new()
 	_kez.position = Vector2(330, 556)
-	_kez.size = Vector2(440, 150)
+	_kez.size = Vector2(KEZ_SZEL, 150)
 	_kez.add_theme_constant_override("separation", 8)
 	k.add_child(_kez)
 	var ap := PanelContainer.new()
@@ -1055,6 +1060,11 @@ func _kez_frissit() -> void:
 		l.valasztva.connect(_kartya.bind(-1))
 		l.modulate = Color(1, 1, 1, 1.0 if lehet else 0.75)
 		_kez.add_child(l)
+	# ha több lap van, mint amennyi elfér (pl. a kém árnyéklapjával 5), a lapok egymásra csúsznak,
+	# hogy ne lógjanak a jobb oldali panel alá
+	var db := _kez.get_children().filter(func(c): return not c.is_queued_for_deletion()).size()
+	var hely := (KEZ_SZEL - db * LapGomb.MERET.x) / maxf(db - 1, 1)
+	_kez.add_theme_constant_override("separation", int(minf(8.0, hely)))
 
 
 func _akcio_frissit() -> void:
@@ -1441,6 +1451,8 @@ func _process(delta: float) -> void:
 		_frissit()
 		var e: Dictionary = a["naplo"][_latott]
 		_latott += 1
+		if _oktato != null:
+			await _oktato.esemeny_elott(e)
 		await _esemeny(e)
 		_anim = false
 		_frissit()
@@ -1452,6 +1464,8 @@ func _process(delta: float) -> void:
 		if not _vege_mutatva:
 			_vege_mutatva = true
 			_vege_kepernyo()
+			if _oktato != null:
+				_oktato.vege()
 		return
 	if mod == "vendeg":
 		_auto_lepes(delta)
@@ -1633,6 +1647,28 @@ func _kepernyokep(fajl: String, args: PackedStringArray) -> void:
 	await get_tree().create_timer(3.0).timeout
 	get_viewport().get_texture().get_image().save_png(fajl)
 	get_tree().quit()
+
+
+## --oktato=hu|en|de: felirattal magyarázott, gép által végigjátszott játszma (oktatóvideóhoz)
+func _oktato_mod(ny: String) -> void:
+	Adat.mappa = "user://oktato_"
+	Nyelv.aktualis = ny if ny in Nyelv.NYELVEK else "hu"
+	Adat.beall["tempo"] = 0.75
+	Adat.beall["segit"] = false
+	_fomenu()
+	_oktato = load("res://scripts/oktato.gd").new(self, Nyelv.aktualis)
+	add_child(_oktato)
+	_oktato.indit()
+
+
+func indit_oktato(nev: String) -> void:
+	mod = "helyi"
+	_auto = true
+	helyek = [{"tipus": "ember", "nev": nev, "azon": ""}]
+	for n in 4:
+		helyek.append({"tipus": "gep", "nev": GEP_NEVEK[n + 1], "azon": ""})
+	seed(20261130)
+	_indit_uj()
 
 
 ## --proba-helyi: két ember egy gépen + három gép; az emberek lépéseit a felület útján (kattintás,
