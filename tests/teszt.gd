@@ -62,5 +62,40 @@ func _initialize() -> void:
 	for s in ["res://scripts/main.gd", "res://scripts/hely.gd", "res://scripts/lapgomb.gd", "res://scripts/ut.gd",
 			"res://scripts/veszelylap.gd", "res://scripts/rajz.gd", "res://scripts/halo.gd"]:
 		_ellenoriz(load(s) != null, "betöltés: " + s)
+	# a titkos történet (a vége képernyő „Mi történt valójában?” listája): teljes gépi meccsek
+	for mag in 40:
+		var jk: Array = []
+		for i in 4 + mag % 4:
+			jk.append({"nev": "J%d" % i, "gep": true})
+		var ta := Szabaly.uj(jk, 500 + mag)
+		var lepes := 0
+		while ta["nyertes"] == "" and lepes < 3000:
+			for x in Szabaly.varunk(ta):
+				Szabaly.lep(ta, x, Szabaly.gep_lepes(ta, x))
+			lepes += 1
+		var eredmenyek: Array = ta["naplo"].filter(func(e): return str(e["t"]) == "eredmeny")
+		var kuldetesek := eredmenyek.size()
+		var tort: Array = ta["tortenet"]
+		var db := 0
+		for t in tort:
+			if str(t["t"]) == "kuldetes":
+				db += 1
+				var betett: Dictionary = t["betett"]
+				var csapat: Array = t["csapat"]
+				_ellenoriz(betett.size() == csapat.size(), "a csapat minden tagja betett egy lapot")
+				var arnyek := 0
+				for k in betett:
+					_ellenoriz(int(k) in csapat, "csak csapattag tett be")
+					if int(betett[k]["lap"]) == Szabaly.ARNYEK:
+						arnyek += 1
+						_ellenoriz(bool(ta["jatekosok"][int(k)]["kem"]), "árnyéklapot csak kém tehet")
+				var naplo_e: Dictionary = eredmenyek[db - 1] if db <= eredmenyek.size() else {}
+				_ellenoriz(not naplo_e.is_empty() and bool(naplo_e["siker"]) == bool(t["siker"]) and naplo_e["csapat"] == csapat,
+					"a történet egyezik az eredménnyel")
+				_ellenoriz(arnyek >= int(naplo_e.get("arnyek", 0)), "az árnyéklapok száma")
+			elif str(t["t"]) == "latomas":
+				_ellenoriz(bool(t["kem"]) == bool(ta["jatekosok"][int(t["cel"])]["kem"]), "a látomás igazsága")
+		_ellenoriz(db == kuldetesek, "minden küldetés szerepel a történetben (%d)" % mag)
+	_ellenoriz(Szabaly.normalizal({"jatekosok": [], "betett": {}, "szamuz_szav": {}}).get("tortenet") is Array, "régi mentés: üres történet")
 	print("teszt kész, hibák: ", hibak)
 	quit(1 if hibak > 0 else 0)

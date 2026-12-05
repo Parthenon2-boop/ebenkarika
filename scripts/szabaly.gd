@@ -77,7 +77,7 @@ static func uj(jatekosok: Array, mag: int) -> Dictionary:
 		"fazis": "valaszt", "vezeto": 0, "csapat": [], "kiraly": false, "szavazat": {},
 		"betett": {}, "felfedett": [], "eredmeny": "", "szamuz_szav": {}, "veszely": 0,
 		"pakli": [], "dobott": [], "veszely_pakli": [], "nyertes": "", "ok": "",
-		"naplo": [], "lepes": 0, "ido": 0.0, "gyanu": [], "jatekosok": []}
+		"naplo": [], "lepes": 0, "ido": 0.0, "gyanu": [], "jatekosok": [], "tortenet": []}
 	# szereplők: Bodó mindig, a többi véletlen
 	var tobbi: Array = range(1, SZEREPLO_DB)
 	_kever(a, tobbi)
@@ -148,6 +148,14 @@ static func _naplo(a: Dictionary, e: Dictionary) -> void:
 
 
 ## JSON után (mentés, online) a számok lebegőpontosak lesznek: visszaalakítjuk egésszé.
+## A titkos történet (mi történt valójában): körönként ki milyen lapot tett be (árnyéklap, képesség),
+## és a látomások igazsága. A gazda gyűjti; csak a játék végén kerül nyilvánosságra
+## (a vége képernyő „Mi történt valójában?” listája).
+static func _tortenet(a: Dictionary, e: Dictionary) -> void:
+	e["kor"] = int(a["kor"])
+	a["tortenet"].append(e)
+
+
 static func normalizal(a: Dictionary) -> Dictionary:
 	for k in ["rng", "allomas", "szem", "kor", "vezeto", "veszely", "lepes"]:
 		a[k] = int(a.get(k, 0))
@@ -163,6 +171,8 @@ static func normalizal(a: Dictionary) -> Dictionary:
 	for k in a["szamuz_szav"]:
 		a["szamuz_szav"][k] = int(a["szamuz_szav"][k])
 	a["gyanu"] = Array(a.get("gyanu", [])).map(func(x): return float(x))
+	if not a.get("tortenet") is Array:
+		a["tortenet"] = []
 	return a
 
 
@@ -256,6 +266,7 @@ static func lep(a: Dictionary, i: int, m: Dictionary) -> String:
 			j["hasznalt"] = true
 			j["tud"][str(cel)] = bool(a["jatekosok"][cel]["kem"])
 			_naplo(a, {"t": "latomas", "ki": i, "cel": cel})
+			_tortenet(a, {"t": "latomas", "ki": i, "cel": cel, "kem": bool(a["jatekosok"][cel]["kem"])})
 		"csapat":
 			if str(a["fazis"]) != "valaszt" or int(a["vezeto"]) != i:
 				return "nem_te"
@@ -348,6 +359,7 @@ static func _indul(a: Dictionary) -> void:
 
 static func _kiertekel(a: Dictionary) -> void:
 	var lapok: Array = []
+	var kik := {}   # a titkos történethez: ki mit tett be
 	var bodo_huz := false
 	var tomzsi := false
 	var pajzs := false
@@ -358,6 +370,7 @@ static func _kiertekel(a: Dictionary) -> void:
 		var b: Dictionary = a["betett"][k]
 		var lap := int(b["lap"])
 		lapok.append(lap)
+		kik[str(k)] = {"lap": lap, "kep": bool(b["kep"])}
 		var sz := int(a["jatekosok"][int(k)]["szereplo"])
 		if b["kep"]:
 			match sz:
@@ -387,6 +400,7 @@ static func _kiertekel(a: Dictionary) -> void:
 	var siker := teljesul and arnyek == 0
 	a["felfedett"] = lapok
 	a["eredmeny"] = "siker" if siker else "kudarc"
+	_tortenet(a, {"t": "kuldetes", "vezeto": int(a["vezeto"]), "csapat": a["csapat"].duplicate(), "betett": kik, "siker": siker})
 	_naplo(a, {"t": "eredmeny", "siker": siker, "lapok": lapok, "arnyek": arnyek, "hiany": hiany,
 		"semleges": semlegesitve, "bodo": bodo_huz, "pajzs": pajzs, "csapat": a["csapat"].duplicate()})
 	_gyanu_kuldetes(a, lapok, ig, arnyek, siker)

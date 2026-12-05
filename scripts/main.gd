@@ -31,6 +31,9 @@ var _auto := false             # próbafuttatás: a saját lépéseimet is a gé
 var _oktato: Node = null       # oktatóvideó-mód (scripts/oktato.gd)
 var _ujra_frissit := false
 var _fedo_gomb: Button = null
+var _vissza_fv := Callable()   # a „vissza” gomb (Android) célja a menükben; üres: a főmenüben kilépés
+var _szunet: Control = null
+var _gen := 0                  # nő, ha az asztal megszűnik vagy újraépül: a félbemaradt animációk ebből látják
 
 # asztal elemei
 var _hatter: TextureRect
@@ -58,6 +61,7 @@ func _ready() -> void:
 	Halo.uzenet.connect(_halo_uzenet)
 	Halo.allapot_valtozott.connect(_halo_allapot)
 	get_tree().auto_accept_quit = true
+	get_tree().quit_on_go_back = false   # az Android „vissza” gombját magunk kezeljük (_vissza)
 	if bool(Adat.beall["teljes"]) and not OS.has_feature("web"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	var args := OS.get_cmdline_user_args()
@@ -92,6 +96,12 @@ func _stilus(szin: Color, keret: Color, sarok := 8, vastag := 2) -> StyleBoxFlat
 	return s
 
 
+## a görgethető, hosszú szövegek (szabály, napló, szerepleírás, a vége lista) betűmérete a beállított
+## szövegméret szerint; a rögzített 1280×720-as asztal elrendezése nem nagyít (ott nem férne el)
+func _sm(px: int) -> int:
+	return roundi(px * float(Adat.beall["szoveg"]))
+
+
 func _tema() -> Theme:
 	var t := Theme.new()
 	t.default_font = Rajz.szoveg_betu
@@ -116,9 +126,9 @@ func _tema() -> Theme:
 	t.set_font("normal_font", "RichTextLabel", Rajz.szoveg_betu)
 	t.set_font("italics_font", "RichTextLabel", Rajz.dolt_betu)
 	t.set_font("bold_font", "RichTextLabel", Rajz.cim_betu)
-	t.set_font_size("normal_font_size", "RichTextLabel", 17)
-	t.set_font_size("bold_font_size", "RichTextLabel", 16)
-	t.set_font_size("italics_font_size", "RichTextLabel", 17)
+	t.set_font_size("normal_font_size", "RichTextLabel", _sm(17))
+	t.set_font_size("bold_font_size", "RichTextLabel", _sm(16))
+	t.set_font_size("italics_font_size", "RichTextLabel", _sm(17))
 	t.set_stylebox("panel", "PopupMenu", _stilus(Color("1f160e"), Color("8a6a2a")))
 	return t
 
@@ -127,6 +137,8 @@ func _uj_kepernyo(hatter := true) -> Control:
 	if _kepernyo:
 		_kepernyo.queue_free()
 	_fedo = null
+	_vissza_fv = _fomenu
+	_gen += 1
 	_kepernyo = Control.new()
 	_kepernyo.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_kepernyo)
@@ -228,6 +240,7 @@ func _fomenu(hiba := "") -> void:
 	jatek_fut = false
 	mod = ""
 	var k := _uj_kepernyo()
+	_vissza_fv = Callable()
 	var v := _panel(k, 440)
 	var cim := _cimke(v, Nyelv.t("cim"), 54, true, true)
 	cim.add_theme_constant_override("outline_size", 8)
@@ -237,8 +250,9 @@ func _fomenu(hiba := "") -> void:
 		_cimke(v, hiba, 18).add_theme_color_override("font_color", Color("ff8a6a"))
 	var sz := _gomb(v, Nyelv.t("szabaly"), _szabaly_menu)
 	sz.add_theme_stylebox_override("normal", _stilus(Color("4a3416"), Color("e2c06b")))
-	if not Adat.mentett_jatek().is_empty():
-		_gomb(v, Nyelv.t("folytat"), _folytat)
+	var mentett := Adat.mentett_jatek()
+	if not mentett.is_empty():
+		_gomb(v, Nyelv.t("folytat_online" if mentett.has("online") else "folytat"), _folytat)
 	_gomb(v, Nyelv.t("uj_jatek"), _uj_jatek_menu)
 	_gomb(v, Nyelv.t("online"), _online_menu)
 	_gomb(v, Nyelv.t("stat"), _stat_menu)
@@ -343,6 +357,9 @@ func _beall_menu(vissza := Callable()) -> void:
 	var tempok := [0.7, 1.0, 1.5]
 	var te := _valaszto([Nyelv.t("lassu"), Nyelv.t("normal"), Nyelv.t("gyors")], maxi(tempok.find(float(Adat.beall["tempo"])), 1))
 	_sor(v, Nyelv.t("tempo"), te)
+	var meretek := [1.0, 1.25, 1.5]
+	var sm := _valaszto(meretek.map(func(x): return "%d%%" % roundi(x * 100)), maxi(meretek.find(float(Adat.beall["szoveg"])), 0))
+	_sor(v, Nyelv.t("szoveg_meret"), sm)
 	var tk := CheckBox.new()
 	tk.button_pressed = bool(Adat.beall["teljes"])
 	tk.text = Nyelv.t("teljes")
@@ -353,6 +370,8 @@ func _beall_menu(vissza := Callable()) -> void:
 		Adat.beall["nyelv"] = Nyelv.NYELVEK[ny.selected]
 		Nyelv.aktualis = Adat.beall["nyelv"]
 		Adat.beall["tempo"] = tempok[te.selected]
+		Adat.beall["szoveg"] = meretek[sm.selected]
+		theme = _tema()
 		if not OS.has_feature("web") and tk.button_pressed != bool(Adat.beall["teljes"]):
 			Adat.beall["teljes"] = tk.button_pressed
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if tk.button_pressed else DisplayServer.WINDOW_MODE_WINDOWED)
@@ -441,7 +460,7 @@ func _online_menu() -> void:
 		Adat.ment_beall()
 	_gomb(v, Nyelv.t("szoba_uj"), func():
 		ment.call()
-		_szoba_nyit(Halo.uj_kod()))
+		_szoba_nyit())
 	var kod := LineEdit.new()
 	kod.max_length = 7
 	kod.placeholder_text = "ABC234"
@@ -453,16 +472,42 @@ func _online_menu() -> void:
 	_gomb(v, Nyelv.t("vissza"), _fomenu)
 
 
-func _szoba_nyit(kod: String) -> void:
+## a szobakód a gazda kulcsából jön (lásd Halo.kod_kulcsbol)
+func _szoba_nyit() -> void:
 	mod = "gazda"
 	en = 0
 	jatek_fut = false
-	helyek = [{"tipus": "ember", "nev": Adat.nev(), "azon": Adat.beall["azon"], "kulcs": true}]
+	helyek = [{"tipus": "ember", "nev": Adat.nev(), "azon": "", "kulcs": true}]
 	_latott_gazda = {}
 	_varakozo()
 	await get_tree().process_frame
-	Halo.gazda_kulcs()
-	Halo.csatlakozik(kod)
+	Halo.csatlakozik(Halo.gazda_kulcs(), true)
+	helyek[0]["azon"] = Halo.azon
+
+
+## a mentett online játszma szobájának újranyitása (a gazda gépe összeomlott vagy kilépett):
+## ugyanaz a kulcs, ugyanaz a szobakód; a vendégek ugyanazzal a kóddal térhetnek vissza
+func _szoba_ujranyit(m: Dictionary) -> void:
+	mod = "gazda"
+	en = 0
+	nezo = 0
+	jatek_fut = false
+	a = Szabaly.normalizal(m["a"])
+	helyek = m["helyek"]
+	for h in helyek:
+		if h["tipus"] in ["tavoli", "kiesett"]:
+			h["tipus"] = "kiesett"   # amíg vissza nem jön, a gép lép helyette
+			h["kulcs"] = false
+	_latott_gazda = {}
+	_varakozo()
+	await get_tree().process_frame
+	var kod := Halo.gazda_kulcs(str(m["online"].get("rsa", "")))
+	Halo.csatlakozik(kod, true)
+	helyek[0]["azon"] = Halo.azon
+	_vege_mutatva = false
+	_latott = a["naplo"].size()
+	_asztal()
+	_naplo_ir(Nyelv.t("n_ujranyitva") % (kod.substr(0, 3) + "-" + kod.substr(3)), Rajz.ARANY)
 
 
 func _csatlakozas(kod: String) -> void:
@@ -547,7 +592,7 @@ func _halo_allapot(s: String) -> void:
 				_lobbi_kuld()
 				_lobbi()
 		elif mod == "vendeg":
-			Halo.kuld({"t": "be", "azon": Adat.beall["azon"], "nev": Adat.nev(), "v": Halo.PROTOKOLL})
+			Halo.kuld({"t": "be", "azon": Halo.azon, "nev": Adat.nev(), "v": Halo.PROTOKOLL})
 	else:
 		_fomenu(Nyelv.t("h_bontva" if s == "bontva" else "h_szerver"))
 
@@ -559,20 +604,15 @@ func _hely_azon(azon: String) -> int:
 	return -1
 
 
+## A gazdához a vendégek nyers üzenetei jönnek: a „be” csak helyet kér, a „kulcs” a vendég saját
+## szobatitkával igazolt (Halo.vendeg_kulcs_fogad), a „lep” a hely bejegyzett kulcsával lezárt és
+## sorszámozott lépés (Halo.vendeg_nyit) – csak ez utóbbi kettő számít jelenlétnek. A vendéghez csak
+## a gazda aláírt üzenetei jutnak el (Halo.gazdatol).
 func _halo_uzenet(m: Dictionary) -> void:
 	var t := str(m.get("t", ""))
 	var azon := str(m.get("azon", ""))
-	if t == "cset":
-		if jatek_fut:
-			_cset_mutat(int(m.get("i", -1)), int(m.get("k", 0)), int(m.get("cel", -1)))
-		return
 	if mod == "gazda":
 		var i := _hely_azon(azon)
-		if i >= 0:
-			_latott_gazda[azon] = 0.0
-			if helyek[i]["tipus"] == "kiesett":
-				helyek[i]["tipus"] = "tavoli"
-				_naplo_ir(Nyelv.t("n_visszajott") % helyek[i]["nev"], Color("9fd27a"))
 		match t:
 			"be":
 				if int(m.get("v", 0)) != Halo.PROTOKOLL:
@@ -583,7 +623,7 @@ func _halo_uzenet(m: Dictionary) -> void:
 						_allapot_kuld()
 					else:
 						_lobbi_kuld()
-				elif not jatek_fut and helyek.size() < Szabaly.MAX_JATEKOS and azon != "":
+				elif not jatek_fut and helyek.size() < Szabaly.MAX_JATEKOS and azon.length() == 32:
 					var n := str(m.get("nev", "")).strip_edges().left(16)
 					helyek.append({"tipus": "tavoli", "nev": n if n != "" else Nyelv.t("jatekos"), "azon": azon, "kulcs": false})
 					_latott_gazda[azon] = 0.0
@@ -593,43 +633,59 @@ func _halo_uzenet(m: Dictionary) -> void:
 				else:
 					Halo.kuld({"t": "nem", "azon": azon, "ok": "h_tele"})
 			"kulcs":
-				if i >= 0 and Halo.vendeg_kulcs_fogad(azon, str(m.get("k", ""))):
+				if i >= 0 and helyek[i]["tipus"] in ["tavoli", "kiesett"] and Halo.vendeg_kulcs_fogad(azon, str(m.get("k", ""))):
 					helyek[i]["kulcs"] = true
+					_jelen(i)
 					if jatek_fut:
 						_allapot_kuld()
 					else:
 						_lobbi_kuld()
 						_lobbi()
 			"lep":
-				if jatek_fut and i >= 0 and Halo.vendeg_aes.has(azon):
-					var lm := Halo.nyit(Halo.vendeg_aes[azon], str(m.get("z", "")))
-					if not lm.is_empty():
-						_lep(i, lm)
+				if i < 0:
+					return
+				var lm := Halo.vendeg_nyit(azon, str(m.get("z", "")))
+				if lm.is_empty():
+					return
+				_jelen(i)
+				match str(lm.get("t", "")):
+					"el":
+						pass
+					"cset":
+						var k := int(lm.get("k", 0))
+						var cel := int(lm.get("cel", -1))
+						if jatek_fut and k >= 0 and k < CSET_DB and cel >= -1 and cel < helyek.size():
+							_cset_mutat(i, k, cel)
+							Halo.kuld({"t": "cset", "i": i, "k": k, "cel": cel})
+					_:
+						if jatek_fut:
+							_lep(i, lm)
 	elif mod == "vendeg":
-		if t in ["lobbi", "all", "el"]:
-			_gazda_csend = 0.0
+		_gazda_csend = 0.0
 		match t:
+			"cset":
+				if jatek_fut:
+					_cset_mutat(int(m.get("i", -1)), int(m.get("k", 0)), int(m.get("cel", -1)))
 			"nem":
-				if azon == Adat.beall["azon"]:
+				if azon == Halo.azon:
 					_fomenu(Nyelv.t(str(m.get("ok", "h_tele"))))
 			"lobbi":
-				var pem := str(m.get("pem", ""))
 				helyek = m.get("helyek", [])
-				en = _hely_azon(Adat.beall["azon"])
-				if en >= 0 and pem != "":
+				en = _hely_azon(Halo.azon)
+				if en >= 0:
 					var sajat: Dictionary = helyek[en]
 					if not bool(sajat.get("kulcs", false)) or Halo.sajat_aes.is_empty():
-						Halo.kuld({"t": "kulcs", "azon": Adat.beall["azon"], "k": Halo.vendeg_kulcs(pem)})
+						Halo.kuld({"t": "kulcs", "azon": Halo.azon, "k": Halo.vendeg_kulcs()})
 				if not jatek_fut and en >= 0:
 					_lobbi()
 			"all":
 				helyek = m.get("helyek", [])
-				var i := _hely_azon(Adat.beall["azon"])
+				var i := _hely_azon(Halo.azon)
 				if i < 0 or not m.get("a") is Dictionary:
 					return
 				en = i
 				var uj: Dictionary = Szabaly.normalizal(m["a"])
-				var titok := Halo.nyit(Halo.sajat_aes, str(m.get("titkok", {}).get(Adat.beall["azon"], "")))
+				var titok := Halo.nyit(Halo.sajat_aes, str(m.get("titkok", {}).get(Halo.azon, "")))
 				if not titok.is_empty():
 					var j: Dictionary = uj["jatekosok"][en]
 					for kk in ["kem", "tud", "kez", "arnyek", "hasznalt"]:
@@ -644,6 +700,15 @@ func _halo_uzenet(m: Dictionary) -> void:
 					_latott = maxi(a["naplo"].size() - 1, 0)
 					_asztal()
 				_ujra_frissit = true
+
+
+## a gazdánál: a távoli játékos hiteles üzenetet küldött, tehát itt van
+func _jelen(i: int) -> void:
+	_latott_gazda[str(helyek[i]["azon"])] = 0.0
+	if helyek[i]["tipus"] == "kiesett":
+		helyek[i]["tipus"] = "tavoli"
+		if jatek_fut:
+			_naplo_ir(Nyelv.t("n_visszajott") % helyek[i]["nev"], Color("9fd27a"))
 
 
 ## a gazda mindenkinek elküldi az állapotot; a titkokat vendégenként a saját kulcsával zárja le
@@ -663,7 +728,8 @@ func _allapot_kuld() -> void:
 func _nyilvanos_allapot() -> Dictionary:
 	var m: Dictionary = a.duplicate(true)
 	if m["nyertes"] != "":
-		return m   # a játék végén minden kiderül
+		return m   # a játék végén minden kiderül (a titkos történettel együtt)
+	m["tortenet"] = []
 	m["rng"] = 0
 	m["pakli"] = m["pakli"].map(func(_x): return 0)
 	m["veszely_pakli"] = m["veszely_pakli"].map(func(_x): return 0)
@@ -685,7 +751,8 @@ func _nyilvanos_allapot() -> Dictionary:
 
 
 func _kuld_lepes(lm: Dictionary) -> void:
-	Halo.kuld({"t": "lep", "azon": Adat.beall["azon"], "z": Halo.zar(Halo.sajat_aes, lm)})
+	if en >= 0 and not Halo.sajat_aes.is_empty():
+		Halo.kuld({"t": "lep", "azon": Halo.azon, "z": Halo.vendeg_zar(lm)})
 
 
 # ── Játék indítása ─────────────────────────────────────────
@@ -713,6 +780,13 @@ func _folytat() -> void:
 	if m.is_empty():
 		_fomenu()
 		return
+	if m.get("online") is Dictionary:
+		Fiok.beolvas()
+		if not Fiok.belepve():
+			_online_menu()   # a szobához belépés kell; utána a főmenüből újra „Folytatás”
+			return
+		_szoba_ujranyit(m)
+		return
 	a = Szabaly.normalizal(m["a"])
 	helyek = m["helyek"]
 	mod = "helyi"
@@ -723,8 +797,13 @@ func _folytat() -> void:
 
 
 func _mentes() -> void:
-	if mod == "helyi" and jatek_fut and a["nyertes"] == "":
+	if not jatek_fut or a["nyertes"] != "":
+		return
+	if mod == "helyi":
 		Adat.ment_jatek({"a": a, "helyek": helyek})
+	elif mod == "gazda":
+		# online: a gazda is ment (a szoba kulcsával), hogy összeomlás után ugyanazt a szobát nyithassa újra
+		Adat.ment_jatek({"a": a, "helyek": helyek, "online": {"rsa": Halo.gazda_titkos_pem()}})
 
 
 func _emberek() -> Array:
@@ -841,8 +920,8 @@ func _asztal() -> void:
 	_naplo.bbcode_enabled = true
 	_naplo.scroll_following = true
 	_naplo.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_naplo.add_theme_font_size_override("normal_font_size", 15)
-	_naplo.add_theme_font_size_override("bold_font_size", 14)
+	_naplo.add_theme_font_size_override("normal_font_size", _sm(15))
+	_naplo.add_theme_font_size_override("bold_font_size", _sm(14))
 	nv.add_child(_naplo)
 	var cs := HBoxContainer.new()
 	cs.add_theme_constant_override("separation", 4)
@@ -888,8 +967,8 @@ func _asztal() -> void:
 	_szerep_szoveg = RichTextLabel.new()
 	_szerep_szoveg.bbcode_enabled = true
 	_szerep_szoveg.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_szerep_szoveg.add_theme_font_size_override("normal_font_size", 14)
-	_szerep_szoveg.add_theme_font_size_override("bold_font_size", 13)
+	_szerep_szoveg.add_theme_font_size_override("normal_font_size", _sm(14))
+	_szerep_szoveg.add_theme_font_size_override("bold_font_size", _sm(13))
 	sv.add_child(_szerep_szoveg)
 	_kez = HBoxContainer.new()
 	_kez.position = Vector2(330, 556)
@@ -1208,6 +1287,7 @@ func _lep(i: int, lm: Dictionary) -> void:
 # ── Események animálása ────────────────────────────────────
 
 func _esemeny(e: Dictionary) -> void:
+	var g := _gen
 	var tempo := float(Adat.beall["tempo"])
 	match str(e.get("t", "")):
 		"csapat":
@@ -1222,8 +1302,12 @@ func _esemeny(e: Dictionary) -> void:
 			if e.get("kiraly", false):
 				_naplo_ir(Nyelv.t("n_kiraly"), Rajz.ARANY)
 				await _felirat(Nyelv.t("kiraly_szo_cim"), Rajz.ARANY, 1.4 / tempo)
+				if g != _gen:
+					return   # közben elhagyták az asztalt
 			else:
 				await _var(0.5 / tempo)
+				if g != _gen:
+					return   # közben elhagyták az asztalt
 		"szavazas":
 			var szav: Dictionary = e["szav"]
 			var igen := 0
@@ -1235,14 +1319,18 @@ func _esemeny(e: Dictionary) -> void:
 					igen += 1
 				Hang.szol("szavaz", 1.15 if szav[k] else 0.8)
 				await _var(0.18 / tempo)
+				if g != _gen:
+					return   # közben elhagyták az asztalt
 			var ok: bool = e["elfogadva"]
 			_naplo_ir(Nyelv.t("n_elfogadva" if ok else "n_elutasitva") % [igen, szav.size() - igen], Color("9fd27a") if ok else Color("ff8a6a"))
 			await _felirat(Nyelv.t("elfogadva" if ok else "elutasitva"), Color("9fd27a") if ok else Color("ff8a6a"), 1.3 / tempo)
+			if g != _gen:
+				return   # közben elhagyták az asztalt
 		"betett":
 			var h: Hely = _hely_nodek[int(e["ki"])]
 			var l := LapGomb.new()
 			l.tipus = -1
-			add_child(l)
+			_kepernyo.add_child(l)   # az asztallal együtt szűnik meg, ha közben kilépnek
 			l.global_position = h.global_position + Vector2(25, 30)
 			l.scale = Vector2(0.6, 0.6)
 			var cel := _kozep.global_position + Vector2(_kozep.size.x / 2 - 50, 60)
@@ -1251,6 +1339,8 @@ func _esemeny(e: Dictionary) -> void:
 			tw.tween_property(l, "scale", Vector2.ONE, 0.45 / tempo)
 			tw.tween_property(l, "rotation", randf_range(-0.15, 0.15), 0.45 / tempo)
 			await tw.finished
+			if g != _gen:
+				return   # közben elhagyták az asztalt
 			l.queue_free()
 		"eredmeny":
 			var lapok: Array = e["lapok"]
@@ -1260,13 +1350,19 @@ func _esemeny(e: Dictionary) -> void:
 			_kozep_lapok_rak(hatok)
 			_kozep_cim.text = Nyelv.t("felfordul")
 			await _var(0.5 / tempo)
+			if g != _gen:
+				return   # közben elhagyták az asztalt
 			for k in lapok.size():
 				Hang.szol("fordit", randf_range(0.95, 1.08))
 				await (_kozep_lapok[k] as LapGomb).fordit(int(lapok[k]), 0.35 / tempo)
+				if g != _gen:
+					return   # közben elhagyták az asztalt
 				if int(lapok[k]) == Szabaly.ARNYEK:
 					Hang.szol("hollo")
 					_razkodas(_kozep_lapok[k])
 				await _var(0.25 / tempo)
+				if g != _gen:
+					return   # közben elhagyták az asztalt
 			var siker: bool = e["siker"]
 			var reszlet: Array = []
 			if int(e.get("arnyek", 0)) > 0:
@@ -1284,11 +1380,15 @@ func _esemeny(e: Dictionary) -> void:
 				Color("9fd27a") if siker else Color("ff8a6a"))
 			_kozep_cim.text = "; ".join(reszlet)
 			await _felirat(Nyelv.t("siker" if siker else "kudarc"), Color("9fd27a") if siker else Color("ff6a4a"), 2.0 / tempo)
+			if g != _gen:
+				return   # közben elhagyták az asztalt
 		"szem":
 			Hang.szol("szem")
 			_ut.beallit(int(a["allomas"]), int(e["szem"]), Szabaly.szem_max(a))
 			_naplo_ir(Nyelv.t("n_szem") % [int(e["szem"]), Szabaly.szem_max(a)], Color("ff9a6a"))
 			await _var(0.7 / tempo)
+			if g != _gen:
+				return   # közben elhagyták az asztalt
 		"latomas":
 			Hang.szol("latomas")
 			_naplo_ir(Nyelv.t("n_latomas") % [_jnev(int(e["ki"])), _jnev(int(e["cel"]))], Color("b9a7ff"))
@@ -1296,6 +1396,8 @@ func _esemeny(e: Dictionary) -> void:
 				var kem: bool = a["jatekosok"][nezo]["tud"].get(str(int(e["cel"])), false)
 				await _felirat(Nyelv.t("latomas_ered") % [_jnev(int(e["cel"])), Nyelv.t("kem_rov" if kem else "hu_rov")],
 					Color("ff7a6a") if kem else Color("9fd27a"), 2.0 / tempo)
+				if g != _gen:
+					return   # közben elhagyták az asztalt
 		"szamuzes":
 			var szav: Dictionary = e["szav"]
 			var db := {}
@@ -1310,6 +1412,8 @@ func _esemeny(e: Dictionary) -> void:
 				h.queue_redraw()
 			Hang.szol("szavaz")
 			await _var(1.0 / tempo)
+			if g != _gen:
+				return   # közben elhagyták az asztalt
 			var cel := int(e["cel"])
 			if cel >= 0:
 				Hang.szol("gong")
@@ -1318,9 +1422,13 @@ func _esemeny(e: Dictionary) -> void:
 				_razkodas(_hely_nodek[cel])
 				await _felirat(Nyelv.t("szamuzve_cim") % _jnev(cel) + "\n" + Nyelv.t("kem_volt" if kem else "hu_volt"),
 					Color("9fd27a") if kem else Color("ff8a6a"), 2.2 / tempo)
+				if g != _gen:
+					return   # közben elhagyták az asztalt
 			else:
 				_naplo_ir(Nyelv.t("n_senki"), Color("cdb88e"))
 				await _var(0.6 / tempo)
+				if g != _gen:
+					return   # közben elhagyták az asztalt
 			for h: Hely in _hely_nodek:
 				h.cel_jel = ""
 		"vege":
@@ -1379,8 +1487,11 @@ func _cset_kuld(k: int) -> void:
 	if ki < 0:
 		return
 	var cel := _cset_kinek.selected - 1
+	if mod == "vendeg":
+		_kuld_lepes({"t": "cset", "k": k, "cel": cel})   # a gazda hitelesíti és továbbküldi
+		return
 	_cset_mutat(ki, k, cel)
-	if mod != "helyi":
+	if mod == "gazda":
 		Halo.kuld({"t": "cset", "i": ki, "k": k, "cel": cel})
 
 
@@ -1439,6 +1550,11 @@ func _process(delta: float) -> void:
 		if _gazda_csend > 30.0:
 			_fomenu(Nyelv.t("h_gazda"))
 			return
+		# jelenlét: hitelesen (a saját kulcsommal), hogy a gazda ne higgye, hogy kiestem
+		_el_t += delta
+		if _el_t > 6.0:
+			_el_t = 0.0
+			_kuld_lepes({"t": "el"})
 	if mod == "gazda" and Halo.aktiv:
 		_el_t += delta
 		if _el_t > 4.0:
@@ -1463,9 +1579,14 @@ func _process(delta: float) -> void:
 		_frissit()
 		var e: Dictionary = a["naplo"][_latott]
 		_latott += 1
+		var g := _gen
 		if _oktato != null:
 			await _oktato.esemeny_elott(e)
+			if g != _gen:
+				return
 		await _esemeny(e)
+		if g != _gen:
+			return   # közben elhagyták az asztalt (vagy új játék kezdődött): a régi csomópontok már nincsenek
 		_anim = false
 		_frissit()
 		return
@@ -1548,14 +1669,18 @@ func _szerep_bemutato() -> void:
 func _vege_kepernyo() -> void:
 	var gyoz := str(a["nyertes"])
 	Hang.szol("gyozelem" if gyoz == "szovetseg" else "hollo")
-	if mod == "helyi":
+	if mod != "vendeg":
 		Adat.torol_mentes()
+	if mod == "helyi":
 		var e := _emberek()
 		if not e.is_empty():
 			Adat.meccs_vege(a, e[0])
 	else:
 		Adat.meccs_vege(a, en)
+	var gen := _gen
 	await _var(1.5)
+	if gen != _gen:
+		return   # közben elhagyták az asztalt
 	var f := ColorRect.new()
 	f.color = Color(0, 0, 0, 0.6)
 	f.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1573,6 +1698,7 @@ func _vege_kepernyo() -> void:
 		_cimke(g, Nyelv.t("sz%d" % int(j["szereplo"])), 17, false)
 		var l := _cimke(g, Nyelv.t("kem_rov" if j["kem"] else "hu_rov"), 17, false)
 		l.add_theme_color_override("font_color", Color("ff7a6a") if j["kem"] else Color("9fd27a"))
+	_igazsag(v)
 	_cimke(v, Nyelv.t("jatekido") % _ido_szoveg(float(a["ido"])), 16)
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1585,11 +1711,53 @@ func _vege_kepernyo() -> void:
 	_gomb(h, Nyelv.t("fomenu"), _fomenu)
 
 
+## „Mi történt valójában?” – körönként ki milyen lapot tett be (az árnyéklapokkal), és a látomások
+func _igazsag(v: VBoxContainer) -> void:
+	var tort: Array = a.get("tortenet", [])
+	_cimke(v, Nyelv.t("igazsag"), 21, true, true).add_theme_color_override("font_color", Rajz.ARANY)
+	var g := ScrollContainer.new()
+	g.custom_minimum_size = Vector2(600, 190)
+	g.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(g)
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.custom_minimum_size.x = 580
+	r.add_theme_font_size_override("normal_font_size", _sm(15))
+	r.add_theme_font_size_override("bold_font_size", _sm(15))
+	g.add_child(r)
+	var sorok: Array = []
+	for e in tort:
+		match str(e.get("t", "")):
+			"kuldetes":
+				var siker := bool(e["siker"])
+				sorok.append("[b]%s[/b]" % Nyelv.t("t_kor") % [int(e["kor"]), _jnev(int(e["vezeto"])),
+					"[color=#%s]%s[/color]" % ["9fd27a" if siker else "ff7a6a", Nyelv.t("t_siker" if siker else "t_kudarc")]])
+				var reszek: Array = []
+				var betett: Dictionary = e["betett"]
+				for k in betett:
+					var lap := int(betett[k]["lap"])
+					var s := "%s: " % _jnev(int(k))
+					s += "[color=#ff7a6a][b]%s[/b][/color]" % Nyelv.t("jel3") if lap == Szabaly.ARNYEK else Nyelv.t("jel%d" % lap)
+					if bool(betett[k].get("kep", false)):
+						s += " (%s)" % Nyelv.t("t_kepesseg")
+					reszek.append(s)
+				sorok.append("    " + "  ·  ".join(reszek))
+			"latomas":
+				var kem := bool(e["kem"])
+				sorok.append("    " + Nyelv.t("t_latomas") % [_jnev(int(e["ki"])), _jnev(int(e["cel"])),
+					"[color=#%s]%s[/color]" % ["ff7a6a" if kem else "9fd27a", Nyelv.t("kem_rov" if kem else "hu_rov")]])
+	if sorok.is_empty():
+		sorok.append(Nyelv.t("t_ures"))
+	r.text = "\n".join(sorok)
+
+
 func _szunet_menu() -> void:
 	var f := ColorRect.new()
 	f.color = Color(0, 0, 0, 0.7)
 	f.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(f)
+	_szunet = f
 	var v := _panel(f, 420)
 	_cimke(v, Nyelv.t("szunet"), 30, true, true)
 	_gomb(v, Nyelv.t("folytat"), func(): f.queue_free())
@@ -1615,22 +1783,49 @@ func _szunet_menu() -> void:
 	var hs := _csuszka(float(Adat.beall["hang"]))
 	_sor(v, Nyelv.t("hangok"), hs)
 	hs.value_changed.connect(func(x): Adat.beall["hang"] = x; Adat.ment_beall())
-	_gomb(v, Nyelv.t("ment_kilep") if mod == "helyi" else Nyelv.t("kilep_jatek"), func():
+	_gomb(v, Nyelv.t("ment_kilep") if mod != "vendeg" else Nyelv.t("kilep_jatek"), func():
 		_mentes()
 		f.queue_free()
 		_fomenu())
 
 
 func _unhandled_key_input(e: InputEvent) -> void:
-	if e.is_pressed() and e is InputEventKey and (e as InputEventKey).keycode == KEY_ESCAPE and jatek_fut:
-		_szunet_menu()
+	if e.is_pressed() and e is InputEventKey and (e as InputEventKey).keycode == KEY_ESCAPE:
+		if jatek_fut or _vissza_fv.is_valid():
+			_vissza()   # Esc: mint a „vissza”, de a főmenüből nem lép ki
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_vissza()
+
+
+## az Android „vissza” gombja: játék közben a szünet menü (vagy annak bezárása), a játék végén
+## a főmenü, a menükben egy képernyővel vissza, a főmenüben kilépés
+func _vissza() -> void:
+	if jatek_fut:
+		if is_instance_valid(_szunet) and not _szunet.is_queued_for_deletion():
+			_szunet.queue_free()
+			_szunet = null
+		elif a.get("nyertes", "") != "" and _vege_mutatva:
+			_fomenu()
+		else:
+			_szunet_menu()
+	elif _vissza_fv.is_valid():
+		_vissza_fv.call()
+	else:
+		get_tree().quit()
 
 
 # ── Fejlesztői segédek ─────────────────────────────────────
 
-## --kep=fajl.png [--asztal] [--lepes=N]: képernyőkép a menüről vagy egy félig lejátszott asztalról
+## --kep=fajl.png [--asztal] [--lepes=N] [--szoveg=1.5]: képernyőkép a menüről vagy egy félig lejátszott asztalról
 func _kepernyokep(fajl: String, args: PackedStringArray) -> void:
 	Adat.mappa = "user://proba_"
+	for p in args:
+		if p.begins_with("--szoveg="):
+			Adat.beall["szoveg"] = float(p.trim_prefix("--szoveg="))
+			theme = _tema()
 	if "--asztal" in args:
 		var lepes := 25
 		for p in args:
@@ -1741,23 +1936,31 @@ func _helyi_proba() -> void:
 	get_tree().quit()
 
 
-## --proba-gazda=KOD / --proba-vendeg=KOD (--jelzo=ws://127.0.0.1:27031): két példány önjáró online meccse
-func _halo_proba(kod: String, gazda: bool) -> void:
+## --proba-gazda=x / --proba-vendeg=x (--jelzo=ws://127.0.0.1:27031/): két példány önjáró online meccse.
+## A szobakód a gazda kulcsából jön: a gazda kiírja a user://proba_kod.txt fájlba, a vendég onnan olvassa.
+func _halo_proba(_kod: String, gazda: bool) -> void:
 	Adat.mappa = "user://proba_%s_" % ("g" if gazda else "v")
-	Adat.beall["azon"] = "proba_" + ("g" if gazda else "v")
+	Halo.eszkoz_titok = ("proba_" + ("g" if gazda else "v")).sha256_buffer()
 	Adat.beall["nev"] = "Gazda" if gazda else "Vendeg"
 	Adat.beall["tempo"] = 3.0
 	_auto = true
+	var kod_fajl := "user://proba_kod.txt"
 	if gazda:
-		await _szoba_nyit(kod)
+		await _szoba_nyit()
+		var f := FileAccess.open(kod_fajl, FileAccess.WRITE)
+		f.store_string(Halo.kod)
+		f.close()
 		while helyek.size() < 2 or not bool(helyek[1].get("kulcs", false)):
 			await get_tree().create_timer(0.5).timeout
 		for n in 3:
 			helyek.append({"tipus": "gep", "nev": GEP_NEVEK[n + 2], "azon": "", "kulcs": true})
 		_indit_uj()
 	else:
-		await get_tree().create_timer(2.0).timeout
-		_csatlakozas(kod)
+		var kezd := Time.get_unix_time_from_system()
+		while (not FileAccess.file_exists(kod_fajl) or FileAccess.get_modified_time(kod_fajl) < int(kezd) - 1
+				or FileAccess.get_file_as_string(kod_fajl).strip_edges().length() != 6):
+			await get_tree().create_timer(0.5).timeout
+		_csatlakozas(FileAccess.get_file_as_string(kod_fajl).strip_edges())
 	var t := 0.0
 	while t < 240.0:
 		await get_tree().create_timer(1.0).timeout
